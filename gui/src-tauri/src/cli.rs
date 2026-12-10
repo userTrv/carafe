@@ -18,8 +18,8 @@ use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use carafe_core::{
-    AutoDownloader, Carafe, Config, GameLocation, InstalledEngine, JobKind, JobState, LaunchEvent,
-    LoginEvent, Queue, native,
+    AutoDownloader, Carafe, Config, GameLocation, InstalledEngine, JobKind, JobState, LaunchEvent, LoginEvent, Queue,
+    native,
 };
 
 use crate::backend::*;
@@ -46,20 +46,12 @@ impl CliBackend {
     pub fn new(checkout: &Path, soju: Option<PathBuf>) -> Result<Self> {
         let script = checkout.join("bin/carafe");
         if !is_exec(&script) {
-            return Err(BackendError::new(format!(
-                "нет {} — укажи checkout carafe",
-                script.display()
-            )));
+            return Err(BackendError::new(format!("нет {} — укажи checkout carafe", script.display())));
         }
         let home = std::env::var_os("CARAFE_HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| home_dir().join("Library/Application Support/carafe"));
-        let soju = soju.unwrap_or_else(|| {
-            checkout
-                .parent()
-                .map(|p| p.join("soju"))
-                .unwrap_or_default()
-        });
+        let soju = soju.unwrap_or_else(|| checkout.parent().map(|p| p.join("soju")).unwrap_or_default());
         let mut config = Config::from_env().map_err(core_err)?;
         config.home = home.clone();
         let core = Carafe::new(config).with_logger(|_| {});
@@ -106,10 +98,7 @@ impl CliBackend {
     /// Нативная macOS-игра: без моста и облака carafe (облако у неё — в самом Steam).
     fn native_game(&self, loc: &GameLocation) -> Game {
         let target = native::find_target(&loc.dir);
-        let arch = target
-            .as_ref()
-            .and_then(|t| native::macho_arch(&t.program))
-            .map(|a| a.as_str().to_string());
+        let arch = target.as_ref().and_then(|t| native::macho_arch(&t.program)).map(|a| a.as_str().to_string());
         let name = loc
             .name
             .clone()
@@ -129,10 +118,7 @@ impl CliBackend {
             library: Some(self.library_path(loc)),
             available: true,
             bridge: BridgeState::NotNeeded,
-            cloud: CloudSummary {
-                state: CloudState::Unavailable,
-                last_sync: None,
-            },
+            cloud: CloudSummary { state: CloudState::Unavailable, last_sync: None },
             platform: Platform::Macos,
             arch,
         }
@@ -145,12 +131,12 @@ impl CliBackend {
         }
         stage_ev(events, Stage::Game, StageStatus::Active);
         let r = self.core.run_game(appid, &[], &mut |e| match e {
-            LaunchEvent::Prepared { exe, .. } => events(TaskEvent::Log {
-                line: format!("==> запускаю нативно {}", exe.display()),
-            }),
-            LaunchEvent::GameExited { code } if code != 0 => events(TaskEvent::Log {
-                line: format!("игра вышла с кодом {code}"),
-            }),
+            LaunchEvent::Prepared { exe, .. } => {
+                events(TaskEvent::Log { line: format!("==> запускаю нативно {}", exe.display()) })
+            }
+            LaunchEvent::GameExited { code } if code != 0 => {
+                events(TaskEvent::Log { line: format!("игра вышла с кодом {code}") })
+            }
             _ => {}
         });
         match r {
@@ -161,13 +147,7 @@ impl CliBackend {
             }
             Err(e) => {
                 let e = core_err(e);
-                stage_ev(
-                    events,
-                    Stage::Game,
-                    StageStatus::Failed {
-                        message: e.0.clone(),
-                    },
-                );
+                stage_ev(events, Stage::Game, StageStatus::Failed { message: e.0.clone() });
                 Err(e)
             }
         }
@@ -191,10 +171,7 @@ impl CliBackend {
         let mut unpacking = false;
         let (code, lines) = self.run(args, profile, None, |l| {
             if let Some(p) = curl_percent(l) {
-                events(TaskEvent::Progress {
-                    stage: Stage::Download,
-                    fraction: p,
-                });
+                events(TaskEvent::Progress { stage: Stage::Download, fraction: p });
                 return;
             }
             if !unpacking && l.starts_with("==> распаковываю") {
@@ -207,33 +184,18 @@ impl CliBackend {
         if !unpacking && code == 0 {
             stage_ev(events, Stage::Download, StageStatus::Done);
         }
-        finish_stage(
-            events,
-            if unpacking {
-                Stage::Unpack
-            } else {
-                Stage::Download
-            },
-            code,
-            &lines,
-        )
+        finish_stage(events, if unpacking { Stage::Unpack } else { Stage::Download }, code, &lines)
     }
 
     fn env(&self, profile: &Profile) -> Vec<(&'static str, String)> {
         let mut env = vec![
             ("CARAFE_BOTTLE", profile.bottle.clone()),
             ("CARAFE_HUD", if profile.hud { "1" } else { "0" }.into()),
-            (
-                "CARAFE_BRIDGE",
-                if profile.bridge { "1" } else { "0" }.into(),
-            ),
+            ("CARAFE_BRIDGE", if profile.bridge { "1" } else { "0" }.into()),
             ("CARAFE_CLOUD", if profile.cloud { "1" } else { "0" }.into()),
             ("CARAFE_SOJU", self.soju.display().to_string()),
             // Приложение из Finder получает урезанный PATH.
-            (
-                "PATH",
-                "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin".into(),
-            ),
+            ("PATH", "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin".into()),
         ];
         if let Some(id) = &profile.engine {
             env.push(("CARAFE_ENGINE_DIR", id.clone()));
@@ -303,9 +265,7 @@ impl CliBackend {
         for r in readers {
             let _ = r.join();
         }
-        let status = child
-            .wait()
-            .map_err(|e| BackendError::new(format!("bin/carafe: {e}")))?;
+        let status = child.wait().map_err(|e| BackendError::new(format!("bin/carafe: {e}")))?;
         Ok((status.code().unwrap_or(-1), lines))
     }
 
@@ -327,9 +287,7 @@ impl CliBackend {
             return BridgeState::NotNeeded;
         };
         match sha256(&orig) {
-            Some(sha) if is_exec(&self.home.join("bridge").join(&sha).join("soju-steamd")) => {
-                BridgeState::Ready
-            }
+            Some(sha) if is_exec(&self.home.join("bridge").join(&sha).join("soju-steamd")) => BridgeState::Ready,
             Some(_) => BridgeState::NotBuilt,
             None => BridgeState::Unknown,
         }
@@ -378,27 +336,14 @@ impl Backend for CliBackend {
                 fixable: !custom && engine_ok,
                 hint: custom.then(|| "soju: bin/soju-d3dmetal".into()),
             },
-            Check {
-                id: CheckId::Bottle,
-                ok: bottle.join("drive_c").is_dir(),
-                fixable: engine_ok,
-                hint: None,
-            },
+            Check { id: CheckId::Bottle, ok: bottle.join("drive_c").is_dir(), fixable: engine_ok, hint: None },
             Check {
                 id: CheckId::Bridge,
                 ok: soju,
                 fixable: false,
-                hint: Some(format!(
-                    "git clone https://github.com/userTrv/soju {}",
-                    self.soju.display()
-                )),
+                hint: Some(format!("git clone https://github.com/userTrv/soju {}", self.soju.display())),
             },
-            Check {
-                id: CheckId::Steam,
-                ok: steam,
-                fixable: true,
-                hint: None,
-            },
+            Check { id: CheckId::Steam, ok: steam, fixable: true, hint: None },
         ];
 
         let status = self.core.engine_status();
@@ -413,11 +358,7 @@ impl Backend for CliBackend {
         if let Some(e) = engines.first_mut().filter(|e| e.id == active) {
             e.id = String::new();
         }
-        let shown = if custom {
-            InstalledEngine::of(&engine)
-        } else {
-            status.active.clone()
-        };
+        let shown = if custom { InstalledEngine::of(&engine) } else { status.active.clone() };
         let engine_state = EngineState {
             label: shown.label(),
             kind: shown.kind.map(kind_of),
@@ -429,12 +370,7 @@ impl Backend for CliBackend {
             suggest_soju: !custom && status.suggest_soju(),
         };
 
-        Ok(Environment {
-            checks,
-            engines,
-            bottles: self.core.bottles(),
-            engine: Some(engine_state),
-        })
+        Ok(Environment { checks, engines, bottles: self.core.bottles(), engine: Some(engine_state) })
     }
 
     fn games(&self, _profile: &Profile) -> Result<Vec<Game>> {
@@ -452,10 +388,7 @@ impl Backend for CliBackend {
                     library: Some(self.library_path(&loc)),
                     available: false,
                     bridge: BridgeState::Unknown,
-                    cloud: CloudSummary {
-                        state: CloudState::Unknown,
-                        last_sync: None,
-                    },
+                    cloud: CloudSummary { state: CloudState::Unknown, last_sync: None },
                     platform: Platform::Windows,
                     arch: None,
                 });
@@ -466,16 +399,11 @@ impl Backend for CliBackend {
                 games.push(self.native_game(&loc));
                 continue;
             }
-            let exe = find_game_exe(dir);
+            let exe = carafe_core::game::find_game_exe(dir, None);
             let name = loc
                 .name
                 .clone()
-                .or_else(|| {
-                    exe.as_ref()
-                        .and_then(|e| e.file_stem())
-                        .and_then(|s| s.to_str())
-                        .map(String::from)
-                })
+                .or_else(|| exe.as_ref().and_then(|e| e.file_stem()).and_then(|s| s.to_str()).map(String::from))
                 .unwrap_or_else(|| format!("App {appid}"));
             let bridge = self.bridge_state(dir);
             let state_file = dir.join(".carafe-cloud-state");
@@ -509,12 +437,7 @@ impl Backend for CliBackend {
         let id = appid.to_string();
         // `cloud status` переписывает файл состояния — время берём до вызова.
         let last_sync = mtime(&self.core.game_dir(appid).join(".carafe-cloud-state"));
-        let (code, lines) = self.run(
-            &["cloud", "status", &id],
-            profile,
-            Some(CLOUD_TIMEOUT),
-            |_| {},
-        )?;
+        let (code, lines) = self.run(&["cloud", "status", &id], profile, Some(CLOUD_TIMEOUT), |_| {})?;
         if code != 0 {
             return Err(error_from(&lines));
         }
@@ -528,25 +451,12 @@ impl Backend for CliBackend {
         } else {
             None
         };
-        Ok(CloudStatus {
-            files,
-            last_sync,
-            note,
-        })
+        Ok(CloudStatus { files, last_sync, note })
     }
 
-    fn launch(
-        &self,
-        appid: AppId,
-        profile: &Profile,
-        opts: &LaunchOptions,
-        events: Events,
-    ) -> Result<Launched> {
+    fn launch(&self, appid: AppId, profile: &Profile, opts: &LaunchOptions, events: Events) -> Result<Launched> {
         if self.core.game_platform(appid).ok().flatten() == Some(carafe_core::Platform::Macos) {
-            return self.launch_native(appid, events).map(|code| Launched {
-                code,
-                ..Launched::default()
-            });
+            return self.launch_native(appid, events).map(|code| Launched { code, ..Launched::default() });
         }
         let id = appid.to_string();
         // Выгрузка после игры — отдельной задачей GUI, в фоне.
@@ -563,23 +473,13 @@ impl Backend for CliBackend {
         })?;
         tracker.finish(code);
         if tracker.conflict && !tracker.game_started {
-            events(TaskEvent::CloudConflict {
-                files: std::mem::take(&mut tracker.conflicts),
-            });
-            return Ok(Launched {
-                code,
-                conflict: true,
-                push: false,
-            });
+            events(TaskEvent::CloudConflict { files: std::mem::take(&mut tracker.conflicts) });
+            return Ok(Launched { code, conflict: true, push: false });
         }
         if code != 0 && !tracker.game_started {
             return Err(error_from(&lines));
         }
-        Ok(Launched {
-            code,
-            conflict: false,
-            push: tracker.push_deferred,
-        })
+        Ok(Launched { code, conflict: false, push: tracker.push_deferred })
     }
 
     fn cloud_push(&self, appid: AppId, profile: &Profile, events: Events) -> Result<()> {
@@ -596,13 +496,7 @@ impl Backend for CliBackend {
             }
         })?;
         if code == carafe_core::CONFLICT_EXIT {
-            stage_ev(
-                events,
-                Stage::CloudPush,
-                StageStatus::Failed {
-                    message: "конфликт сейвов".into(),
-                },
-            );
+            stage_ev(events, Stage::CloudPush, StageStatus::Failed { message: "конфликт сейвов".into() });
             events(TaskEvent::CloudConflict { files: conflicts });
             return Ok(());
         }
@@ -629,10 +523,7 @@ impl Backend for CliBackend {
     fn use_engine(&self, kind: EngineKind, profile: &Profile, events: Events) -> Result<()> {
         stage_ev(events, Stage::Migrate, StageStatus::Active);
         // Движок из настроек здесь ни при чём: меняется активный движок carafe.
-        let profile = Profile {
-            engine: None,
-            ..profile.clone()
-        };
+        let profile = Profile { engine: None, ..profile.clone() };
         let (code, lines) = self.run(&["engine", "use", kind.as_str()], &profile, None, |l| {
             events(TaskEvent::Log { line: l.into() });
         })?;
@@ -641,36 +532,21 @@ impl Backend for CliBackend {
 
     fn create_bottle(&self, profile: &Profile, events: Events) -> Result<()> {
         stage_ev(events, Stage::Bottle, StageStatus::Active);
-        let (code, lines) =
-            self.run(&["bottle", "create", &profile.bottle], profile, None, |l| {
-                events(TaskEvent::Log { line: l.into() });
-            })?;
+        let (code, lines) = self.run(&["bottle", "create", &profile.bottle], profile, None, |l| {
+            events(TaskEvent::Log { line: l.into() });
+        })?;
         finish_stage(events, Stage::Bottle, code, &lines)
     }
 
     fn open_steam(&self) -> Result<()> {
-        let ok = Command::new("/usr/bin/open")
-            .args(["-g", "-a", "Steam"])
-            .status()
-            .is_ok_and(|s| s.success());
-        if ok {
-            Ok(())
-        } else {
-            Err(BackendError::new("не нашёл Steam для Mac"))
-        }
+        let ok = Command::new("/usr/bin/open").args(["-g", "-a", "Steam"]).status().is_ok_and(|s| s.success());
+        if ok { Ok(()) } else { Err(BackendError::new("не нашёл Steam для Mac")) }
     }
 
     fn open_steam_page(&self, appid: AppId) -> Result<()> {
         let url = format!("steam://nav/games/details/{appid}");
-        let ok = Command::new("/usr/bin/open")
-            .arg(&url)
-            .status()
-            .is_ok_and(|s| s.success());
-        if ok {
-            Ok(())
-        } else {
-            Err(BackendError::new("не нашёл Steam для Mac"))
-        }
+        let ok = Command::new("/usr/bin/open").arg(&url).status().is_ok_and(|s| s.success());
+        if ok { Ok(()) } else { Err(BackendError::new("не нашёл Steam для Mac")) }
     }
 
     fn libraries(&self) -> Result<Vec<Library>> {
@@ -710,25 +586,13 @@ impl Backend for CliBackend {
             Platform::Windows => carafe_core::Platform::Windows,
             Platform::Macos => carafe_core::Platform::Macos,
         };
-        self.core
-            .enqueue_game_as(appid, library, false, Some(platform))
-            .map_err(core_err)?;
+        self.core.enqueue_game_as(appid, library, false, Some(platform)).map_err(core_err)?;
         self.ensure_worker();
         Ok(())
     }
 
-    fn move_game(
-        &self,
-        appid: AppId,
-        library: &Path,
-        cancel: &AtomicBool,
-        events: Events,
-    ) -> Result<()> {
-        if self
-            .queue
-            .jobs()
-            .is_ok_and(|j| j.iter().any(|j| j.appid == appid))
-        {
+    fn move_game(&self, appid: AppId, library: &Path, cancel: &AtomicBool, events: Events) -> Result<()> {
+        if self.queue.jobs().is_ok_and(|j| j.iter().any(|j| j.appid == appid)) {
             return Err(BackendError::new("игра в очереди загрузок"));
         }
         stage_ev(events, Stage::Move, StageStatus::Active);
@@ -738,31 +602,19 @@ impl Backend for CliBackend {
                 last = Instant::now();
                 events(TaskEvent::Progress {
                     stage: Stage::Move,
-                    fraction: if p.total == 0 {
-                        1.0
-                    } else {
-                        p.done as f32 / p.total as f32
-                    },
+                    fraction: if p.total == 0 { 1.0 } else { p.done as f32 / p.total as f32 },
                 });
             }
         });
         match r {
             Ok((dst, _)) => {
-                events(TaskEvent::Log {
-                    line: format!("==> {appid} → {}", dst.display()),
-                });
+                events(TaskEvent::Log { line: format!("==> {appid} → {}", dst.display()) });
                 stage_ev(events, Stage::Move, StageStatus::Done);
                 Ok(())
             }
             Err(e) => {
                 let e = core_err(e);
-                stage_ev(
-                    events,
-                    Stage::Move,
-                    StageStatus::Failed {
-                        message: e.0.clone(),
-                    },
-                );
+                stage_ev(events, Stage::Move, StageStatus::Failed { message: e.0.clone() });
                 Err(e)
             }
         }
@@ -773,10 +625,7 @@ impl Backend for CliBackend {
             .core
             .steam_account()
             .map_err(core_err)?
-            .map(|account_name| SteamAccount {
-                account_name,
-                steam_id: None,
-            }))
+            .map(|account_name| SteamAccount { account_name, steam_id: None }))
     }
 
     fn steam_login(&self, cancel: &AtomicBool, events: Events) -> Result<SteamAccount> {
@@ -791,10 +640,7 @@ impl Backend for CliBackend {
                 Some(&|| cancel.load(Ordering::Relaxed)),
             )
             .map_err(core_err)?;
-        Ok(SteamAccount {
-            account_name: a.account_name,
-            steam_id: a.steam_id_masked,
-        })
+        Ok(SteamAccount { account_name: a.account_name, steam_id: a.steam_id_masked })
     }
 
     fn steam_logout(&self) -> Result<()> {
@@ -816,10 +662,7 @@ impl Backend for CliBackend {
         match self.core.steam_game_stats(appid, "russian") {
             Ok(st) => {
                 let st = game_stats_from(st);
-                self.stats
-                    .lock()
-                    .expect("stats")
-                    .insert(appid, (Instant::now(), st.clone()));
+                self.stats.lock().expect("stats").insert(appid, (Instant::now(), st.clone()));
                 Ok(Some(st))
             }
             // Нет сети или Steam не ответил — лучше вчерашние цифры, чем пустой экран.
@@ -862,11 +705,7 @@ impl Backend for CliBackend {
                     .or_else(|| self.core.cached_app_info(j.appid).and_then(|i| i.name))
                     .unwrap_or_else(|| format!("App {}", j.appid)),
                 cover: Cover::for_app(j.appid),
-                library: j
-                    .dir
-                    .parent()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_default(),
+                library: j.dir.parent().map(|p| p.display().to_string()).unwrap_or_default(),
                 kind: match j.kind {
                     JobKind::Install => DownloadKind::Install,
                     JobKind::Update => DownloadKind::Update,
@@ -911,11 +750,7 @@ impl Backend for CliBackend {
             DownloadAction::Up | DownloadAction::Down => {
                 let jobs = q.jobs().map_err(core_err)?;
                 let i = jobs.iter().position(|j| j.appid == appid).unwrap_or(0);
-                let to = if action == DownloadAction::Up {
-                    i.saturating_sub(1)
-                } else {
-                    i + 1
-                };
+                let to = if action == DownloadAction::Up { i.saturating_sub(1) } else { i + 1 };
                 q.move_to(appid, to)
             }
         };
@@ -950,9 +785,7 @@ fn library_name(path: &Path, builtin: bool) -> String {
     {
         return vol.into_owned();
     }
-    path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string())
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string())
 }
 
 /// Превращает вывод `carafe game run` в стадии запуска.
@@ -986,12 +819,7 @@ impl<'a> LaunchTracker<'a> {
             stage_ev(self.events, prev, StageStatus::Done);
         }
         // Пропущенные стадии до этой.
-        for s in [
-            Stage::CloudPull,
-            Stage::Bridge,
-            Stage::Game,
-            Stage::CloudPush,
-        ] {
+        for s in [Stage::CloudPull, Stage::Bridge, Stage::Game, Stage::CloudPush] {
             if s == stage {
                 break;
             }
@@ -1009,13 +837,7 @@ impl<'a> LaunchTracker<'a> {
         if self.current == Some(stage) {
             self.current = None;
         }
-        stage_ev(
-            self.events,
-            stage,
-            StageStatus::Failed {
-                message: message.into(),
-            },
-        );
+        stage_ev(self.events, stage, StageStatus::Failed { message: message.into() });
     }
 
     fn line(&mut self, line: &str) {
@@ -1035,10 +857,7 @@ impl<'a> LaunchTracker<'a> {
         } else if msg == "Steam Cloud: push" {
             self.enter(Stage::CloudPush);
         } else if msg.starts_with("Steam Cloud: не удалось скачать") {
-            self.fail(
-                Stage::CloudPull,
-                "не удалось скачать сейвы — играем с локальными",
-            );
+            self.fail(Stage::CloudPull, "не удалось скачать сейвы — играем с локальными");
         } else if msg.starts_with("Steam Cloud: конфликт сейвов") && !self.game_started {
             self.conflict = true;
             self.fail(Stage::CloudPull, "конфликт сейвов");
@@ -1051,8 +870,7 @@ impl<'a> LaunchTracker<'a> {
         } else if msg.starts_with("запускаю ") {
             self.enter(Stage::Game);
             self.game_started = true;
-        } else if msg.starts_with("у игры нет правил Auto-Cloud")
-            && self.current == Some(Stage::CloudPull)
+        } else if msg.starts_with("у игры нет правил Auto-Cloud") && self.current == Some(Stage::CloudPull)
         {
             self.current = None;
             stage_ev(self.events, Stage::CloudPull, StageStatus::Skipped);
@@ -1084,13 +902,7 @@ fn finish_stage(events: Events, stage: Stage, code: i32, lines: &[String]) -> Re
         Ok(())
     } else {
         let err = error_from(lines);
-        stage_ev(
-            events,
-            stage,
-            StageStatus::Failed {
-                message: err.0.clone(),
-            },
-        );
+        stage_ev(events, stage, StageStatus::Failed { message: err.0.clone() });
         Err(err)
     }
 }
@@ -1100,10 +912,7 @@ fn error_from(lines: &[String]) -> BackendError {
     let msg = lines
         .iter()
         .rev()
-        .find_map(|l| {
-            l.strip_prefix("carafe: ")
-                .or_else(|| l.strip_prefix("soju cloud: "))
-        })
+        .find_map(|l| l.strip_prefix("carafe: ").or_else(|| l.strip_prefix("soju cloud: ")))
         .or_else(|| lines.last().map(String::as_str))
         .unwrap_or("bin/carafe завершился с ошибкой");
     BackendError::new(msg.trim())
@@ -1119,18 +928,9 @@ fn parse_cloud_line(line: &str) -> Option<CloudFile> {
         carafe_core::CloudAction::Upload => CloudAction::Upload,
         carafe_core::CloudAction::Conflict => CloudAction::Conflict,
     };
-    let side = |s: carafe_core::CloudSide| CloudSide {
-        modified: s.modified,
-        size: s.size,
-    };
+    let side = |s: carafe_core::CloudSide| CloudSide { modified: s.modified, size: s.size };
     let (local, cloud) = e.sides().map(|(l, c)| (side(l), side(c))).unzip();
-    Some(CloudFile {
-        conflict: e.is_conflict(),
-        name: e.name,
-        action,
-        local,
-        cloud,
-    })
+    Some(CloudFile { conflict: e.is_conflict(), name: e.name, action, local, cloud })
 }
 
 /// Строка прогресса curl: первая колонка — проценты.
@@ -1140,10 +940,7 @@ fn curl_percent(line: &str) -> Option<f32> {
     (cols.count() >= 10 && (0.0..=100.0).contains(&pct)).then_some(pct / 100.0)
 }
 
-fn spawn_reader(
-    src: impl Read + Send + 'static,
-    tx: mpsc::Sender<String>,
-) -> thread::JoinHandle<()> {
+fn spawn_reader(src: impl Read + Send + 'static, tx: mpsc::Sender<String>) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         // curl пишет прогресс через \r — режем и по нему.
         let mut reader = BufReader::new(src);
@@ -1171,9 +968,7 @@ fn spawn_reader(
 }
 
 fn home_dir() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
 }
 
 fn is_exec(p: &Path) -> bool {
@@ -1207,8 +1002,7 @@ fn find_files(dir: &Path, depth: usize, pred: &dyn Fn(&Path) -> bool) -> Vec<Pat
 fn wine_in(engine: &Path) -> bool {
     !find_files(engine, 6, &|p| {
         p.parent().is_some_and(|d| d.ends_with("bin"))
-            && p.file_name()
-                .is_some_and(|n| n == "soju" || n == "wine64" || n == "wine")
+            && p.file_name().is_some_and(|n| n == "soju" || n == "wine64" || n == "wine")
             && is_exec(p)
     })
     .is_empty()
@@ -1219,11 +1013,7 @@ fn has_d3dmetal(engine: &Path) -> bool {
 }
 
 fn engine_info(e: &InstalledEngine) -> EngineInfo {
-    EngineInfo {
-        id: e.dir.display().to_string(),
-        name: e.label(),
-        d3dmetal: e.d3dmetal,
-    }
+    EngineInfo { id: e.dir.display().to_string(), name: e.label(), d3dmetal: e.d3dmetal }
 }
 
 fn kind_of(k: carafe_core::EngineKind) -> EngineKind {
@@ -1231,33 +1021,6 @@ fn kind_of(k: carafe_core::EngineKind) -> EngineKind {
         carafe_core::EngineKind::Soju => EngineKind::Soju,
         carafe_core::EngineKind::Gptk => EngineKind::Gptk,
     }
-}
-
-/// Самый крупный exe верхнего уровня, кроме служебных — как `find_game_exe` в bin/carafe.
-fn find_game_exe(dir: &Path) -> Option<PathBuf> {
-    let mut best: Option<(u64, PathBuf)> = None;
-    for e in fs::read_dir(dir).ok()?.flatten() {
-        let p = e.path();
-        let Some(name) = p
-            .file_name()
-            .and_then(|n| n.to_str())
-            .map(str::to_lowercase)
-        else {
-            continue;
-        };
-        if !name.ends_with(".exe")
-            || name.starts_with("unitycrashhandler")
-            || name.contains("setup")
-            || name.contains("redist")
-        {
-            continue;
-        }
-        let size = e.metadata().map(|m| m.len()).unwrap_or(0);
-        if best.as_ref().is_none_or(|(s, _)| size > *s) {
-            best = Some((size, p));
-        }
-    }
-    best.map(|(_, p)| p)
 }
 
 /// sha256 через системный shasum, кешируется по пути, размеру и mtime.
@@ -1271,15 +1034,8 @@ fn sha256(p: &Path) -> Option<String> {
     if let Some(s) = cache.lock().ok()?.get(&key) {
         return Some(s.clone());
     }
-    let out = Command::new("/usr/bin/shasum")
-        .args(["-a", "256"])
-        .arg(p)
-        .output()
-        .ok()?;
-    let sha = String::from_utf8_lossy(&out.stdout)
-        .split_whitespace()
-        .next()?
-        .to_string();
+    let out = Command::new("/usr/bin/shasum").args(["-a", "256"]).arg(p).output().ok()?;
+    let sha = String::from_utf8_lossy(&out.stdout).split_whitespace().next()?.to_string();
     (sha.len() == 64).then(|| {
         cache.lock().ok().map(|mut c| c.insert(key, sha.clone()));
         sha
@@ -1322,10 +1078,7 @@ mod tests {
     #[test]
     fn library_names() {
         assert_eq!(library_name(Path::new("/x/games"), true), "Встроенная");
-        assert_eq!(
-            library_name(Path::new("/Volumes/Samsung T7/Games"), false),
-            "Samsung T7"
-        );
+        assert_eq!(library_name(Path::new("/Volumes/Samsung T7/Games"), false), "Samsung T7");
         assert_eq!(library_name(Path::new("/Users/me/Games"), false), "Games");
     }
 
@@ -1396,14 +1149,7 @@ mod tests {
         drop(t);
         assert_eq!(
             got.into_inner().unwrap(),
-            [
-                "CloudPull:Active",
-                "CloudPull:Done",
-                "Bridge:Active",
-                "Bridge:Done",
-                "Game:Active",
-                "Game:Done",
-            ]
+            ["CloudPull:Active", "CloudPull:Done", "Bridge:Active", "Bridge:Done", "Game:Active", "Game:Done",]
         );
     }
 }
