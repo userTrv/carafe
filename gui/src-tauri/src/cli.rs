@@ -466,7 +466,7 @@ impl Backend for CliBackend {
                 games.push(self.native_game(&loc));
                 continue;
             }
-            let exe = find_game_exe(dir);
+            let exe = carafe_core::game::find_game_exe(dir, None);
             let name = loc
                 .name
                 .clone()
@@ -1231,33 +1231,6 @@ fn kind_of(k: carafe_core::EngineKind) -> EngineKind {
         carafe_core::EngineKind::Soju => EngineKind::Soju,
         carafe_core::EngineKind::Gptk => EngineKind::Gptk,
     }
-}
-
-/// Самый крупный exe верхнего уровня, кроме служебных — как `find_game_exe` в bin/carafe.
-fn find_game_exe(dir: &Path) -> Option<PathBuf> {
-    let mut best: Option<(u64, PathBuf)> = None;
-    for e in fs::read_dir(dir).ok()?.flatten() {
-        let p = e.path();
-        let Some(name) = p
-            .file_name()
-            .and_then(|n| n.to_str())
-            .map(str::to_lowercase)
-        else {
-            continue;
-        };
-        if !name.ends_with(".exe")
-            || name.starts_with("unitycrashhandler")
-            || name.contains("setup")
-            || name.contains("redist")
-        {
-            continue;
-        }
-        let size = e.metadata().map(|m| m.len()).unwrap_or(0);
-        if best.as_ref().is_none_or(|(s, _)| size > *s) {
-            best = Some((size, p));
-        }
-    }
-    best.map(|(_, p)| p)
 }
 
 /// sha256 через системный shasum, кешируется по пути, размеру и mtime.
