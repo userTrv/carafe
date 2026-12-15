@@ -711,7 +711,9 @@ cloud_rules() {
       ' > "$cache.tmp" || true
     mv "$cache.tmp" "$cache"
   fi
-  cat "$cache"
+  # Путь с разделителями Windows (TinyToad\\KORRIDOR\\ — awk не снимает экранирование VDF) → путь
+  # Mac, как делает сам Steam: папки с \ в имени на диске нет. Чинит и уже записанный кеш.
+  awk -F: -v OFS=: '{ gsub(/\\+/, "/", $2); gsub(/\/\/+/, "/", $2); print }' "$cache"
 }
 
 # Синхронизация сейвов со Steam Cloud через Steam для Mac. mode: status|pull|push; prefer — local|cloud

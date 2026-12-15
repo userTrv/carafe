@@ -31,7 +31,7 @@ impl FromStr for CloudRule {
         match (it.next(), it.next(), it.next(), it.next()) {
             (Some(root), Some(path), Some(pattern), rec) if !root.is_empty() => Ok(CloudRule {
                 root: root.into(),
-                path: path.into(),
+                path: unix_path(path),
                 pattern: pattern.into(),
                 recursive: rec == Some("1"),
             }),
@@ -68,12 +68,26 @@ pub fn cloud_rules(savefiles: &Obj) -> Vec<CloudRule> {
             let root = e.str("root").filter(|r| !r.is_empty())?;
             Some(CloudRule {
                 root: root.into(),
-                path: e.str("path").unwrap_or_default().into(),
+                path: unix_path(e.str("path").unwrap_or_default()),
                 pattern: e.str("pattern").unwrap_or_default().into(),
                 recursive: e.str("recursive") == Some("1"),
             })
         })
         .collect()
+}
+
+/// Путь правила с разделителями Windows (`TinyToad\KORRIDOR\`) — в путь Mac: Steam сам так
+/// делает, а на диске папки с `\` в имени нет. Повторы `\` — от кеша, записанного bash-версией
+/// без снятия экранирования VDF.
+fn unix_path(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for c in path.chars() {
+        let c = if c == '\\' { '/' } else { c };
+        if !(c == '/' && out.ends_with('/')) {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Узел приложения в выводе steamcmd: перед ним — шапка steamcmd и строка `AppID : …`, после —
@@ -144,6 +158,23 @@ mod tests {
     fn stardew() {
         let (info, _) = parse_app_info_print(STARDEW, 413150).unwrap();
         assert_eq!(info.cloud_rules, [rule("WinAppDataRoaming", "StardewValley/Saves", "*", true)]);
+    }
+
+    #[test]
+    fn windows_separators() {
+        // KORRIDOR (3739580): в appinfo `TinyToad\\KORRIDOR\\`.
+        let o = vdf::parse(
+            r#""savefiles" { "0" { "root" "WinAppDataLocalLow" "path" "TinyToad\\KORRIDOR\\" "pattern" "*.data" } }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            cloud_rules(o.obj("savefiles").unwrap()),
+            [rule("WinAppDataLocalLow", "TinyToad/KORRIDOR/", "*.data", false)]
+        );
+        // Старый кеш bash-версии: экранирование VDF не снято.
+        let cached = parse_rules_cache("WinAppDataLocalLow:TinyToad\\\\KORRIDOR\\\\:*.data:0\n");
+        assert_eq!(cached, [rule("WinAppDataLocalLow", "TinyToad/KORRIDOR/", "*.data", false)]);
+        assert_eq!(format_rules_cache(&cached), "WinAppDataLocalLow:TinyToad/KORRIDOR/:*.data:0\n");
     }
 
     #[test]
