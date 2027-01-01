@@ -17,6 +17,9 @@ pub fn find_game_exe(dir: &Path, exe_override: Option<&str>) -> Option<PathBuf> 
     if let Some(e) = exe_override {
         return Some(dir.join(e));
     }
+    if let Some(exe) = unreal_exe(dir) {
+        return Some(exe);
+    }
     if let Some(exe) = biggest_exe(dir) {
         return Some(exe);
     }
@@ -36,6 +39,26 @@ pub fn find_game_exe(dir: &Path, exe_override: Option<&str>) -> Option<PathBuf> 
         }
     }
     best.map(|(_, _, p)| p)
+}
+
+/// Unreal: наверху лежит лаунчер, который проверяет Visual C++ в реестре и запускает настоящий exe
+/// `<Проект>/Binaries/Win64/*-Win64-Shipping.exe`. Библиотеки VC++ в Wine свои, реестр пуст —
+/// запускаем игру сразу.
+fn unreal_exe(dir: &Path) -> Option<PathBuf> {
+    if !dir.join("Engine/Binaries").is_dir() {
+        return None;
+    }
+    let mut found: Vec<PathBuf> = fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_name() != "Engine")
+        .filter_map(|e| fs::read_dir(e.path().join("Binaries/Win64")).ok())
+        .flat_map(|d| d.flatten().map(|e| e.path()))
+        .filter(|p| p.is_file())
+        .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().ends_with("-Win64-Shipping.exe")))
+        .collect();
+    found.sort();
+    found.into_iter().next()
 }
 
 /// Самый крупный exe прямо в `dir`, без служебных.
@@ -79,7 +102,8 @@ impl SteamApiDll {
     }
 }
 
-/// Оригинальный steam_api64.dll: у Unity — в `*/Plugins/x86_64/`, у остальных — рядом с exe.
+/// Оригинальный steam_api64.dll: у Unity — в `*/Plugins/x86_64/`, у Unreal — в папке движка,
+/// у остальных — рядом с exe.
 pub fn steam_api_dll(dir: &Path) -> Option<SteamApiDll> {
     let live = fsutil::find_first(dir, |p, t| {
         !t.is_dir() && p.file_name().is_some_and(|n| n == "steam_api64.dll") && in_plugins_x64(p)
@@ -87,10 +111,26 @@ pub fn steam_api_dll(dir: &Path) -> Option<SteamApiDll> {
     .or_else(|| {
         let p = dir.join("steam_api64.dll");
         fs::symlink_metadata(&p).is_ok_and(|m| !m.is_dir()).then_some(p)
-    })?;
+    })
+    .or_else(|| unreal_steam_api(dir))?;
     let disabled = dir.join(DISABLED_DIR).join("steam_api64.dll");
     let original = if disabled.is_file() { disabled } else { live.clone() };
     Some(SteamApiDll { live, original })
+}
+
+/// Unreal: `Engine/Binaries/ThirdParty/Steamworks/Steamv164/Win64/steam_api64.dll`. После обновления
+/// движка в депо остаётся и папка старого SDK — берём самую новую.
+fn unreal_steam_api(dir: &Path) -> Option<PathBuf> {
+    fs::read_dir(dir.join("Engine/Binaries/ThirdParty/Steamworks"))
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let sdk: u32 = e.file_name().to_str()?.strip_prefix("Steamv")?.parse().ok()?;
+            let dll = e.path().join("Win64/steam_api64.dll");
+            dll.is_file().then_some((sdk, dll))
+        })
+        .max()
+        .map(|(_, dll)| dll)
 }
 
 /// `find -path '*/Plugins/x86_64/*'`: где-то выше файла есть `Plugins/x86_64`.
@@ -171,6 +211,21 @@ mod tests {
         // exe наверху важнее подпапок.
         d.file("Game.exe", &[0; 10]);
         assert_eq!(find_game_exe(d.path(), None), Some(d.path().join("Game.exe")));
+    }
+
+    #[test]
+    fn unreal_layout() {
+        let d = TestDir::new();
+        d.file("PenguinHotel.exe", &[0; 900]);
+        d.file("Engine/Binaries/Win64/CrashReportClient.exe", &[0; 5000]);
+        let old = d.file("Engine/Binaries/ThirdParty/Steamworks/Steamv157/Win64/steam_api64.dll", b"old");
+        // Игрового exe нет — как обычно, самый крупный наверху.
+        assert_eq!(find_game_exe(d.path(), None), Some(d.path().join("PenguinHotel.exe")));
+        assert_eq!(steam_api_dll(d.path()).unwrap().live, old);
+        let exe = d.file("Chameleon/Binaries/Win64/PenguinHotel-Win64-Shipping.exe", &[0; 10]);
+        let new = d.file("Engine/Binaries/ThirdParty/Steamworks/Steamv164/Win64/steam_api64.dll", b"new");
+        assert_eq!(find_game_exe(d.path(), None), Some(exe));
+        assert_eq!(steam_api_dll(d.path()), Some(SteamApiDll { live: new.clone(), original: new }));
     }
 
     #[test]

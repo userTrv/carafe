@@ -309,21 +309,8 @@ impl CliBackend {
         Ok((status.code().unwrap_or(-1), lines))
     }
 
-    /// Оригинальный steam_api64.dll игры — так же, как `steam_api_orig` в bin/carafe.
-    fn steam_api_orig(&self, dir: &Path) -> Option<PathBuf> {
-        let disabled = dir.join(".carafe-disabled/steam_api64.dll");
-        let live = find_files(dir, 4, &|p| {
-            p.file_name().is_some_and(|n| n == "steam_api64.dll")
-                && p.parent().is_some_and(|d| d.ends_with("Plugins/x86_64"))
-        })
-        .into_iter()
-        .next()
-        .or_else(|| Some(dir.join("steam_api64.dll")).filter(|p| p.is_file()))?;
-        Some(if disabled.is_file() { disabled } else { live })
-    }
-
     fn bridge_state(&self, dir: &Path) -> BridgeState {
-        let Some(orig) = self.steam_api_orig(dir) else {
+        let Some(orig) = carafe_core::game::steam_api_dll(dir).map(|d| d.original) else {
             return BridgeState::NotNeeded;
         };
         match sha256(&orig) {
