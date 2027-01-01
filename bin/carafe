@@ -619,6 +619,11 @@ cmd_game_import() {
 find_game_exe() {
   local dir="$1"
   [[ -n "${CARAFE_EXE:-}" ]] && { echo "$dir/$CARAFE_EXE"; return; }
+  # Unreal: наверху лаунчер с проверкой Visual C++, игра — в <Проект>/Binaries/Win64.
+  if [[ -d "$dir/Engine/Binaries" ]]; then
+    local ue; ue="$(find "$dir" -mindepth 4 -maxdepth 4 -path '*/Binaries/Win64/*-Win64-Shipping.exe' ! -path "$dir/Engine/*" 2>/dev/null | sort | head -1)"
+    [[ -n "$ue" ]] && { echo "$ue"; return; }
+  fi
   # Самый крупный exe верхнего уровня, кроме служебных. Наверху нет — depot положил игру
   # в подпапку (KORRIDOR/KORRIDOR.exe): ищем в подпапках первого уровня, кроме скрытых и redist.
   local exe; exe="$(biggest_exe "$dir" -maxdepth 1)"
@@ -646,6 +651,8 @@ steam_api_orig() {
   local dir="$1" f
   f="$(find "$dir" -path '*/Plugins/x86_64/steam_api64.dll' 2>/dev/null | head -1)"
   [[ -n "$f" ]] || f="$(find "$dir" -maxdepth 1 -name steam_api64.dll 2>/dev/null | head -1)"
+  # Unreal: в папке движка, при нескольких SDK — самый новый.
+  [[ -n "$f" ]] || f="$(find "$dir/Engine/Binaries/ThirdParty/Steamworks" -path '*/Steamv*/Win64/steam_api64.dll' 2>/dev/null | sort -V | tail -1)"
   [[ -n "$f" ]] || return 1
   if [[ -f "$dir/.carafe-disabled/steam_api64.dll" ]]; then
     echo "$f|$dir/.carafe-disabled/steam_api64.dll"
