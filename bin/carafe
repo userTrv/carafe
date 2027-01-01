@@ -619,8 +619,16 @@ cmd_game_import() {
 find_game_exe() {
   local dir="$1"
   [[ -n "${CARAFE_EXE:-}" ]] && { echo "$dir/$CARAFE_EXE"; return; }
-  # Самый крупный exe верхнего уровня, кроме служебных.
-  find "$dir" -maxdepth 1 -iname '*.exe' ! -iname 'UnityCrashHandler*' ! -iname '*setup*' ! -iname '*redist*' \
+  # Самый крупный exe верхнего уровня, кроме служебных. Наверху нет — depot положил игру
+  # в подпапку (KORRIDOR/KORRIDOR.exe): ищем в подпапках первого уровня, кроме скрытых и redist.
+  local exe; exe="$(biggest_exe "$dir" -maxdepth 1)"
+  [[ -n "$exe" ]] || exe="$(biggest_exe "$dir" -mindepth 2 -maxdepth 2 ! -path "$dir/.*" ! -ipath "$dir/*redist*/*")"
+  echo "$exe"
+}
+
+biggest_exe() {
+  local dir="$1"; shift
+  find "$dir" "$@" -iname '*.exe' ! -iname 'UnityCrashHandler*' ! -iname '*setup*' ! -iname '*redist*' \
     -exec stat -f '%z %N' {} + 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-
 }
 

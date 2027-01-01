@@ -11,11 +11,35 @@ use crate::process::Log;
 pub const DISABLED_DIR: &str = ".carafe-disabled";
 
 /// exe игры: `CARAFE_EXE` относительно папки игры или самый крупный exe верхнего уровня,
-/// кроме служебных (краш-хендлер Unity, установщики, redist).
+/// кроме служебных (краш-хендлер Unity, установщики, redist). Если наверху exe нет, depot
+/// положил игру в подпапку (`KORRIDOR/KORRIDOR.exe`): тогда самый крупный exe подпапок.
 pub fn find_game_exe(dir: &Path, exe_override: Option<&str>) -> Option<PathBuf> {
     if let Some(e) = exe_override {
         return Some(dir.join(e));
     }
+    if let Some(exe) = biggest_exe(dir) {
+        return Some(exe);
+    }
+    let mut best: Option<(u64, String, PathBuf)> = None;
+    for e in fs::read_dir(dir).ok()?.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let lower = name.to_lowercase();
+        // .carafe-disabled и прочие скрытые, _CommonRedist и т. п. — не игра.
+        if name.starts_with('.') || lower.contains("redist") || !e.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let Some(exe) = biggest_exe(&e.path()) else { continue };
+        let Ok(m) = exe.metadata() else { continue };
+        let key = (m.len(), exe.file_name().unwrap_or_default().to_string_lossy().into_owned());
+        if best.as_ref().is_none_or(|(s, n, _)| (key.0, &key.1) > (*s, n)) {
+            best = Some((key.0, key.1, exe));
+        }
+    }
+    best.map(|(_, _, p)| p)
+}
+
+/// Самый крупный exe прямо в `dir`, без служебных.
+fn biggest_exe(dir: &Path) -> Option<PathBuf> {
     let mut best: Option<(u64, String, PathBuf)> = None;
     for e in fs::read_dir(dir).ok()?.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -129,6 +153,24 @@ mod tests {
         assert_eq!(find_game_exe(d.path(), None), Some(d.path().join("BIG.EXE")));
         // CARAFE_EXE — как есть, относительно папки игры, даже если файла нет.
         assert_eq!(find_game_exe(d.path(), Some("x64/Hades.exe")), Some(d.path().join("x64/Hades.exe")));
+    }
+
+    #[test]
+    fn exe_in_subdir() {
+        let d = TestDir::new();
+        // Depot KORRIDOR: наверху только папка игры.
+        d.file("KORRIDOR/UnityCrashHandler64.exe", &[0; 900]);
+        d.file("KORRIDOR/KORRIDOR.exe", &[0; 600]);
+        d.file("KORRIDOR/KORRIDOR_Data/sub.exe", &[0; 5000]);
+        d.file("_CommonRedist/vcredist.exe", &[0; 9000]);
+        d.file(".carafe-disabled/Old.exe", &[0; 9000]);
+        assert_eq!(find_game_exe(d.path(), None), Some(d.path().join("KORRIDOR/KORRIDOR.exe")));
+        // Две подпапки — крупнейший exe.
+        d.file("Tools/Editor.exe", &[0; 700]);
+        assert_eq!(find_game_exe(d.path(), None), Some(d.path().join("Tools/Editor.exe")));
+        // exe наверху важнее подпапок.
+        d.file("Game.exe", &[0; 10]);
+        assert_eq!(find_game_exe(d.path(), None), Some(d.path().join("Game.exe")));
     }
 
     #[test]
